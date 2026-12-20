@@ -40,7 +40,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .hint{color:var(--mut);font-size:13px}
 .stat{color:var(--mut);font-size:13px;text-align:right}
 #prompt{position:fixed;inset:0;background:#000;z-index:10;overflow:hidden}
-#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#cam.fill{object-fit:cover}
 #cam.mir{transform:scaleX(-1)}
 #scroller{position:absolute;left:0;right:0;top:0;bottom:0;overflow-y:auto;scrollbar-width:none;padding:0 6vw}
 #scroller::-webkit-scrollbar{display:none}
@@ -107,6 +108,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 <button id="oFlip">Inverter (vidro)</button>
 <button id="oCam">Câmera: frente</button>
 <button id="oCount" class="on">Contagem 3 s</button>
+<button id="oFit">Enquadrar: imagem inteira</button>
 </div>
 </div>
 <div class="bar">
@@ -134,7 +136,7 @@ const $=id=>document.getElementById(id);
 const st={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 let scripts=st.get('tp.scripts',null);
 if(!scripts){scripts=[{id:Date.now(),title:'Exemplo: achadinho do dia',updated:Date.now(),text:'# Gancho\nVocê ainda paga caro em fone de ouvido? Então para tudo e olha isso.\n\n[mostrar o produto]\nEsse fone bluetooth custa menos de cinquenta reais e a bateria dura até trinta horas.\n\nEle tem cancelamento de ruído, conecta rápido no celular e ainda vem com estojo de carga.\n\n# Chamada\nO link está no grupo de achadinhos. Corre que o preço muda rápido!'}];st.set('tp.scripts',scripts)}
-const prefs=Object.assign({fs:40,sp:6,mir:false,flip:false,front:true,count:true},st.get('tp.prefs',{}));
+const prefs=Object.assign({fs:40,sp:6,mir:false,flip:false,front:true,count:true,fill:false},st.get('tp.prefs',{}));
 const saveP=()=>st.set('tp.prefs',prefs);
 const save=()=>st.set('tp.scripts',scripts);
 let cur=null;
@@ -170,7 +172,7 @@ $('sp').value=prefs.sp;$('spv').textContent=prefs.sp;
 tx.classList.toggle('mir',prefs.mir);tx.classList.toggle('flipv',prefs.flip);
 $('oMir').classList.toggle('on',prefs.mir);$('oFlip').classList.toggle('on',prefs.flip);
 $('oCam').textContent='Câmera: '+(prefs.front?'frente':'traseira');$('oCount').classList.toggle('on',prefs.count);
-cam.classList.toggle('mir',prefs.front);
+cam.classList.toggle('mir',prefs.front);cam.classList.toggle('fill',prefs.fill);$('oFit').textContent='Enquadrar: '+(prefs.fill?'tela cheia':'imagem inteira');
 }
 function openPrompt(){
 if(!cur||!clean(cur.text).trim())return;
@@ -193,6 +195,7 @@ $('sp').oninput=e=>{prefs.sp=+e.target.value;saveP();applyP()};
 $('oMir').onclick=()=>{prefs.mir=!prefs.mir;saveP();applyP()};
 $('oFlip').onclick=()=>{prefs.flip=!prefs.flip;saveP();applyP()};
 $('oCount').onclick=()=>{prefs.count=!prefs.count;saveP();applyP()};
+$('oFit').onclick=()=>{prefs.fill=!prefs.fill;saveP();applyP()};
 $('oCam').onclick=async()=>{prefs.front=!prefs.front;saveP();applyP();if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;await startCam()}};
 $('pTop').onclick=()=>{stop();sc.scrollTop=0;pos=0;vIdx=0;mark(-1)};
 const msg=(t,ms=6000)=>{const m=$('msg');m.textContent=t;m.classList.remove('hide');clearTimeout(msg.t);msg.t=setTimeout(()=>m.classList.add('hide'),ms)};
@@ -222,7 +225,7 @@ await countdown();play();
 async function startCam(){
 if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg('Câmera indisponível neste navegador.');return false}
 try{
-stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:prefs.front?'user':'environment',width:{ideal:1080},height:{ideal:1920}},audio:true});
+stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:prefs.front?'user':'environment'},audio:true});
 cam.srcObject=stream;cam.classList.remove('hide');sc.classList.add('cam');
 $('pRec').classList.remove('hide');$('pCamOn').classList.add('hide');return true;
 }catch(e){msg('Não consegui abrir a câmera. Permita o acesso à câmera e ao microfone para este site nos ajustes do Safari.',8000);return false}
