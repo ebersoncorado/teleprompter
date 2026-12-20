@@ -60,6 +60,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 #grid{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent calc(33.33% - 1px),#fff7 0 calc(33.33% + 1px),transparent 0 calc(66.66% - 1px),#fff7 0 calc(66.66% + 1px),transparent 0),linear-gradient(transparent calc(33.33% - 1px),#fff7 0 calc(33.33% + 1px),transparent 0 calc(66.66% - 1px),#fff7 0 calc(66.66% + 1px),transparent 0)}
 #light{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 12vmin #fff;z-index:1}
 #rec.over{background:#c1121f}
+#heard{position:absolute;left:12px;right:12px;bottom:calc(150px + env(safe-area-inset-bottom));z-index:3;background:#000c;border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:14px;color:#ddd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#heard.err{white-space:normal;color:#ffb4a2;border-color:#c1121f}
 .goal{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--mut);font-size:14px}
 .goal select,.goal input{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:16px}
 .goal input{width:90px}
@@ -124,6 +126,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 <div class="guide"></div>
 <div class="topbar"><button id="pClose">✕ Fechar</button><span id="rec">REC 0:00</span><button id="pOpts">Ajustes</button></div>
 <div id="msg" class="hide"></div>
+<div id="heard" class="hide"></div>
 <div id="panel" class="hide">
 <div class="sl">Fonte <input id="fs" type="range" min="22" max="80" value="40"><b id="fsv">40</b></div>
 <div class="row">
@@ -230,7 +233,7 @@ document.body.style.overflow='hidden';
 try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>wl=l).catch(()=>{})}catch(e){}
 }
 function closePrompt(){
-stop();stopVoice();if(rec&&rec.state!=='inactive')rec.stop();
+stop();stopVoice();hd('');if(rec&&rec.state!=='inactive')rec.stop();
 if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
 $('frame').classList.add('hide');$('fmtTag').classList.add('hide');$('light').classList.add('hide');sc.classList.remove('cam');$('pRec').classList.add('hide');$('pCamOn').classList.remove('hide');
 $('prompt').classList.add('hide');$('panel').classList.add('hide');document.body.style.overflow='';
@@ -349,6 +352,7 @@ for(let i=Math.max(0,vIdx-3);i<Math.min(words.length,vIdx+40);i++){
 let s=0;for(let k=0;k<h.length;k++){const w=words[i-(h.length-1-k)];if(w&&w===h[k])s+=1+k*0.3}
 if(s>bestS){bestS=s;best=i}
 }
+if(!(best>=0&&bestS>=1.3)){const lw=h[h.length-1];if(lw&&lw.length>=4){for(let i=vIdx;i<Math.min(words.length,vIdx+12);i++)if(words[i]===lw){best=i;bestS=1.3;break}}}
 if(best>=0&&bestS>=1.3&&best>=vIdx-1){
 const now=performance.now();
 if(lastT&&best>lastIdx){const inst=(best-lastIdx)/((now-lastT)/1000);wps=Math.max(1.2,Math.min(4.5,wps*.7+inst*.3))}
@@ -356,19 +360,24 @@ vIdx=best;lastIdx=best;lastT=now;
 vPos=Math.max(vPos,best+wps*.5);
 }
 }
-let srec=null,finalTxt='';
-function stopVoice(){voiceOn=false;cancelAnimationFrame(vraf);$('pVoice').classList.remove('on');$('spWrap').classList.remove('hide');try{srec&&srec.stop()}catch(e){}}
+let srec=null,finalTxt='',gotAny=false,fails=0,tipT=0;
+const hd=(t,err)=>{const h=$('heard');h.textContent=t;h.classList.toggle('err',!!err);h.classList.toggle('hide',!t)};
+const ERRS={'not-allowed':'O iPhone bloqueou o reconhecimento. Vá em Ajustes > Geral > Teclado e ative "Ditado", e permita o microfone para o Safari.','service-not-allowed':'O iPhone bloqueou o reconhecimento. Vá em Ajustes > Geral > Teclado e ative "Ditado". Se abriu pelo ícone da Tela de Início, teste também direto no Safari.','audio-capture':'O microfone está ocupado (pela câmera/gravação). Teste a voz com a câmera desligada.','network':'Sem internet: o reconhecimento de voz do iPhone precisa de conexão.','language-not-supported':'O português não está disponível no ditado deste iPhone. Ative em Ajustes > Geral > Teclado > Idiomas do Ditado.'};
+function stopVoice(){voiceOn=false;clearTimeout(tipT);hd('');cancelAnimationFrame(vraf);$('pVoice').classList.remove('on');$('spWrap').classList.remove('hide');try{srec&&srec.stop()}catch(e){}}
 $('pVoice').onclick=()=>{
 if(voiceOn){stopVoice();return}
+if(!(window.SpeechRecognition||window.webkitSpeechRecognition)){hd('Este navegador não tem reconhecimento de voz. No iPhone, use o Safari atualizado.',true);return}
 stop();voiceOn=true;finalTxt='';vlast=0;vPos=Math.max(vPos,vIdx);vraf=requestAnimationFrame(vLoop);$('pVoice').classList.add('on');$('spWrap').classList.add('hide');
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 srec=new SR();srec.lang='pt-BR';srec.continuous=true;srec.interimResults=true;
-srec.onresult=e=>{let it='';for(let i=e.resultIndex;i<e.results.length;i++){if(e.results[i].isFinal)finalTxt=(finalTxt+' '+e.results[i][0].transcript).slice(-300);else it+=' '+e.results[i][0].transcript}follow((finalTxt+' '+it).slice(-120))};
-srec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){stopVoice();msg('Microfone bloqueado. Permita o acesso nos ajustes do Safari.')}};
-srec.onend=()=>{if(voiceOn)try{srec.start()}catch(e){}};
-try{srec.start()}catch(e){stopVoice()}
+gotAny=false;fails=0;hd('🎙 Ouvindo… comece a ler o texto.');
+clearTimeout(tipT);tipT=setTimeout(()=>{if(voiceOn&&!gotAny)hd('Não estou ouvindo nada. Confira: Ajustes > Geral > Teclado > Ditado ativado, internet ligada'+(navigator.standalone?', e teste abrindo direto pelo Safari (no ícone da Tela de Início o iPhone às vezes bloqueia).':'.'),true)},6000);
+srec.onresult=e=>{gotAny=true;fails=0;let it='';for(let i=e.resultIndex;i<e.results.length;i++){if(e.results[i].isFinal)finalTxt=(finalTxt+' '+e.results[i][0].transcript).slice(-300);else it+=' '+e.results[i][0].transcript}const heard=(finalTxt+' '+it).slice(-120);hd('🎙 '+heard.trim().split(/\s+/).slice(-8).join(' '));follow(heard)};
+srec.onerror=e=>{if(e.error==='no-speech'||e.error==='aborted')return;const m=ERRS[e.error]||('Erro no reconhecimento de voz: '+e.error);if(e.error!=='network'){voiceOn=false;cancelAnimationFrame(vraf);$('pVoice').classList.remove('on');$('spWrap').classList.remove('hide');try{srec.stop()}catch(x){}}hd(m,true)};
+srec.onend=()=>{if(!voiceOn)return;if(++fails>8){stopVoice();hd('O reconhecimento parou várias vezes seguidas. Tente de novo ou use a rolagem automática.',true);return}setTimeout(()=>{if(voiceOn)try{srec.start()}catch(e){}},250)};
+try{srec.start()}catch(e){stopVoice();hd('Não consegui iniciar o reconhecimento: '+e.message,true)}
 };
-if(window.SpeechRecognition||window.webkitSpeechRecognition)$('pVoice').classList.remove('hide');
+$('pVoice').classList.remove('hide');
 const ICONS=[
 c=>{c.fillStyle='#0b0d10';c.fillRect(0,0,180,180);c.fillStyle='#ff4a1c';c.beginPath();c.moveTo(66,48);c.lineTo(66,132);c.lineTo(136,90);c.closePath();c.fill()},
 c=>{c.fillStyle='#ff4a1c';c.fillRect(0,0,180,180);c.fillStyle='#fff';c.fillRect(40,46,100,22);c.fillRect(79,46,22,92);c.fillStyle='#0b0d10';c.fillRect(40,124,100,10)},
